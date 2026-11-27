@@ -1,5 +1,5 @@
 {
-  "contractAddress": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "contractAddress": "0xa513E6E4b8f2a923D98304ec87F64353C4D5C853",
   "abi": [
     {
       "inputs": [
@@ -141,5 +141,6 @@
     }
   ],
   "network": "localhost",
-  "deployedAt": "2026-11-27T03:37:08.829Z"
+  "chainId": 31337,
+  "deployedAt": "2026-11-27T04:34:13.299Z"
 }

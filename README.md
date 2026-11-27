@@ -61,8 +61,11 @@ digital-truth-layer/
 │   └── hardhat.config.js
 ├── backend/                    # FastAPI server, hashing, Web3 & AI verifiers
 │   ├── services/
+│   │   ├── audio_verifier.py
 │   │   ├── blockchain_service.py
+│   │   ├── gemini_client.py
 │   │   ├── image_verifier.py
+│   │   ├── perceptual_index.py
 │   │   ├── scoring.py
 │   │   ├── text_verifier.py
 │   │   └── video_verifier.py
@@ -80,6 +83,12 @@ digital-truth-layer/
 │   │   └── contract_config.json
 │   ├── .env.example
 │   └── package.json
+├── chrome-extension/           # Manifest V3 Chrome extension (right-click & popup)
+│   ├── manifest.json
+│   ├── background.js
+│   ├── popup.html
+│   ├── popup.css
+│   └── popup.js
 ├── .env.example
 └── README.md
 ```
@@ -170,23 +179,53 @@ Open **http://localhost:5173** in your browser. The header badge should display 
 | `POST` | `/api/verify/text` | Accepts `{"text": "..."}`; performs hash-first lookup, NLP analysis, and on-chain anchoring |
 | `POST` | `/api/verify/image` | Accepts multipart `file`; performs hash-first lookup, EXIF + ELA + noise analysis, returns base64 ELA heatmap |
 | `POST` | `/api/verify/video` | Accepts multipart `file`; samples evenly spaced OpenCV keyframes, checks deepfake/temporal signals, anchors on-chain |
+| `POST` | `/api/verify/audio` | Accepts `.mp3`/`.wav`/`.m4a`; transcribes speech, fact-checks spoken claims & voice-cloning, anchors on-chain |
 | `GET` | `/api/lookup/{content_hash}` | Queries `TruthLayer.getVerification()` directly by `0x`-prefixed SHA-256 hash |
+| `GET` | `/api/history` | Queries past `ContentVerified` events (newest-first) with aggregate KPI stats |
 
 ---
 
-## Deploying to Testnets (Polygon Amoy / Ethereum Sepolia)
+## Testnet Deployment (Polygon Amoy / Ethereum Sepolia)
 
-1. Copy `.env.example` to `.env` in the project root and `backend/.env`:
-   - Set `RPC_URL` (e.g., an Alchemy/Infura HTTPS RPC endpoint for **Polygon Amoy** or **Ethereum Sepolia**).
-   - Set `DEPLOYER_PRIVATE_KEY` to a funded testnet wallet private key (never commit real keys).
-2. In `blockchain/hardhat.config.js`, uncomment the `polygon_amoy` or `sepolia` network block under `networks`.
-3. Deploy the contract to your chosen testnet:
-   ```bash
-   cd blockchain
-   npx hardhat run scripts/deploy.js --network polygon_amoy
-   # or: npx hardhat run scripts/deploy.js --network sepolia
+You can deploy `TruthLayer.sol` to a live public EVM testnet while keeping the local Hardhat node as the default for local demos.
+
+1. **Configure `.env`** (at the project root or `backend/.env`):
+   ```env
+   TESTNET_RPC_URL=https://rpc-amoy.polygon.technology
+   DEPLOYER_PRIVATE_KEY=0xYOUR_FUNDED_TESTNET_PRIVATE_KEY
    ```
-4. Ensure `backend/.env` uses the same testnet `RPC_URL`, `DEPLOYER_PRIVATE_KEY`, and updated `CONTRACT_ADDRESS` (or rely on the freshly exported `backend/contract_config.json`), then restart `uvicorn`.
+   *(Ensure the wallet has testnet gas tokens from a Polygon Amoy POL or Ethereum Sepolia ETH faucet; never commit real private keys.)*
+
+2. **Deploy to Polygon Amoy (or Sepolia):**
+   ```powershell
+   cd blockchain
+   npx hardhat run scripts/deploy.js --network amoy
+   # Or for Ethereum Sepolia:
+   # npx hardhat run scripts/deploy.js --network sepolia
+   ```
+   `deploy.js` automatically exports the new contract address and ABI to both `backend/contract_config.json` and `frontend/src/contract_config.json`.
+
+3. **Point Backend & Frontend Explorer Links to the Testnet:**
+   - In `backend/.env`, set `RPC_URL` to your `TESTNET_RPC_URL`, set `CONTRACT_ADDRESS` to the deployed address (or leave blank to read `contract_config.json`), and restart `uvicorn`.
+   - In `frontend/.env`, set `VITE_RPC_URL` to your `TESTNET_RPC_URL` and configure the block explorer base URL:
+     ```env
+     VITE_EXPLORER_TX_URL=https://amoy.polygonscan.com/tx/
+     # Or for Sepolia:
+     # VITE_EXPLORER_TX_URL=https://sepolia.etherscan.io/tx/
+     ```
+   - Restart `npm run dev` — Transaction Hashes in the **Blockchain Proof Card** will automatically render as clickable Polygonscan / Etherscan links.
+
+---
+
+## Chrome Browser Extension (`chrome-extension/`)
+
+Verify any highlighted text or right-clicked image on the web directly against your running backend & blockchain node:
+
+1. Ensure the Hardhat node (`:8545`) and FastAPI backend (`:8000`) are running.
+2. Open Google Chrome and navigate to `chrome://extensions`.
+3. Enable **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the `chrome-extension/` folder at the project root.
+5. Right-click any selected text (**"Verify Text with Digital Truth Layer"**) or image (**"Verify Image with Digital Truth Layer"**) on any webpage, or click the extension toolbar icon to paste text and view the latest Trust Score, Verdict, Reasons, and SHA-256 Hash.
 
 ---
 

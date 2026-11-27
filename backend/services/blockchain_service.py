@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from web3 import Web3
 from web3.exceptions import ContractLogicError
 
@@ -22,7 +22,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 DEFAULT_CONTRACT_CONFIG_PATH = BACKEND_DIR / "contract_config.json"
 HEX_HASH_RE = re.compile(r"^(0x)?[0-9a-fA-F]{64}$")
-VALID_CONTENT_TYPES = {"text", "image", "video"}
+VALID_CONTENT_TYPES = {"text", "image", "video", "audio"}
 
 
 class BlockchainError(Exception):
@@ -84,13 +84,16 @@ def _load_contract_config(config_path: Path = DEFAULT_CONTRACT_CONFIG_PATH) -> d
 
 def _get_web3_and_contract() -> tuple[Web3, Any, str]:
     """Create a connected Web3 instance and TruthLayer contract object."""
-    # Re-read .env dynamically in case values changed without restart
     load_dotenv(BACKEND_DIR / ".env", override=False)
+    env_file = dotenv_values(BACKEND_DIR / ".env") if (BACKEND_DIR / ".env").exists() else {}
 
-    rpc_url = os.getenv("RPC_URL", "http://127.0.0.1:8545").strip()
+    rpc_url = os.getenv("RPC_URL", str(env_file.get("RPC_URL") or "http://127.0.0.1:8545")).strip()
     config = _load_contract_config()
 
-    env_address = os.getenv("CONTRACT_ADDRESS", "").strip()
+    if "CONTRACT_ADDRESS" in env_file:
+        env_address = str(env_file.get("CONTRACT_ADDRESS") or "").strip()
+    else:
+        env_address = os.getenv("CONTRACT_ADDRESS", "").strip()
     contract_address = env_address or str(config.get("contractAddress", "")).strip()
     if not contract_address or not Web3.is_address(contract_address):
         raise BlockchainConnectionError(
@@ -116,19 +119,35 @@ def _get_web3_and_contract() -> tuple[Web3, Any, str]:
     return w3, contract, checksum_address
 
 
+def _query_content_verified_logs(
+    contract: Any,
+    argument_filters: dict[str, Any] | None = None,
+) -> list[Any]:
+    """Query ContentVerified event logs across web3.py v6/v7/v8 parameter conventions."""
+    event_cls = contract.events.ContentVerified()
+    sig = inspect.signature(event_cls.get_logs)
+    kwargs: dict[str, Any] = {}
+    if argument_filters:
+        kwargs["argument_filters"] = argument_filters
+
+    if "from_block" in sig.parameters:
+        kwargs["from_block"] = 0
+        if "to_block" in sig.parameters:
+            kwargs["to_block"] = "latest"
+    else:
+        kwargs["fromBlock"] = 0
+        if "toBlock" in sig.parameters:
+            kwargs["toBlock"] = "latest"
+
+    return list(event_cls.get_logs(**kwargs))
+
+
 def _lookup_event_tx_hash(contract: Any, hash_bytes: bytes) -> str | None:
     """Best-effort lookup of the ContentVerified transaction hash from event logs."""
     try:
-        event_cls = contract.events.ContentVerified()
-        sig = inspect.signature(event_cls.get_logs)
-        if "from_block" in sig.parameters:
-            logs = event_cls.get_logs(
-                from_block=0, argument_filters={"contentHash": hash_bytes}
-            )
-        else:
-            logs = event_cls.get_logs(
-                fromBlock=0, argument_filters={"contentHash": hash_bytes}
-            )
+        logs = _query_content_verified_logs(
+            contract, argument_filters={"contentHash": hash_bytes}
+        )
         if logs:
             tx_bytes = logs[-1].get("transactionHash")
             if tx_bytes is not None:
@@ -137,6 +156,91 @@ def _lookup_event_tx_hash(contract: Any, hash_bytes: bytes) -> str | None:
         # Some public RPCs restrict historical log scans; gracefully omit tx_hash
         return None
     return None
+
+
+def get_verification_history(limit: int = 200) -> dict[str, Any]:
+    """Fetch past ContentVerified events from block 0 to latest, newest-first, with KPI stats."""
+    w3, contract, contract_address = _get_web3_and_contract()
+
+    try:
+        code = w3.eth.get_code(contract_address)
+    except Exception as exc:
+        raise BlockchainConnectionError(
+            f"Failed to probe TruthLayer contract at {contract_address}: {exc}"
+        ) from exc
+
+    if len(code) == 0:
+        raise BlockchainConnectionError(
+            f"TruthLayer contract is not deployed at {contract_address}. Run deploy.js first."
+        )
+
+    try:
+        logs = _query_content_verified_logs(contract)
+    except Exception as exc:
+        raise BlockchainConnectionError(
+            f"Failed to query ContentVerified events from {contract_address}: {exc}"
+        ) from exc
+
+    parsed_rows: list[dict[str, Any]] = []
+    for entry in logs:
+        args = entry.get("args") or {}
+        raw_hash = args.get("contentHash")
+        if raw_hash is None:
+            continue
+        content_hash = ensure_0x(raw_hash.hex() if hasattr(raw_hash, "hex") else str(raw_hash))
+        tx_bytes = entry.get("transactionHash")
+        tx_hash = ensure_0x(tx_bytes.hex()) if tx_bytes is not None else None
+        parsed_rows.append(
+            {
+                "content_hash": content_hash,
+                "trust_score": int(args.get("trustScore", 0)),
+                "content_type": str(args.get("contentType", "unknown")),
+                "timestamp": int(args.get("timestamp", 0)),
+                "tx_hash": tx_hash,
+                "_block": int(entry.get("blockNumber", 0)),
+                "_log_index": int(entry.get("logIndex", 0)),
+            }
+        )
+
+    # Sort newest-first
+    parsed_rows.sort(
+        key=lambda r: (r["timestamp"], r["_block"], r["_log_index"]),
+        reverse=True,
+    )
+
+    total_verified = len(parsed_rows)
+    authentic_count = sum(1 for r in parsed_rows if r["trust_score"] >= 71)
+    suspicious_count = sum(1 for r in parsed_rows if 36 <= r["trust_score"] <= 70)
+    fake_count = sum(1 for r in parsed_rows if r["trust_score"] <= 35)
+    avg_score = (
+        round(sum(r["trust_score"] for r in parsed_rows) / total_verified, 1)
+        if total_verified > 0
+        else 0.0
+    )
+
+    records = [
+        {
+            "content_hash": r["content_hash"],
+            "trust_score": r["trust_score"],
+            "content_type": r["content_type"],
+            "timestamp": r["timestamp"],
+            "tx_hash": r["tx_hash"],
+        }
+        for r in parsed_rows[: max(1, limit)]
+    ]
+
+    return {
+        "stats": {
+            "total_verified": total_verified,
+            "authentic_count": authentic_count,
+            "suspicious_count": suspicious_count,
+            "fake_count": fake_count,
+            "average_trust_score": avg_score,
+        },
+        "records": records,
+        "contract_address": contract_address,
+        "chain_id": int(w3.eth.chain_id),
+    }
 
 
 def check_on_chain(content_hash: str) -> dict[str, Any]:

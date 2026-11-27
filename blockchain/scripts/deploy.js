@@ -21,7 +21,10 @@ async function main() {
   await truthLayer.waitForDeployment();
 
   const contractAddress = await truthLayer.getAddress();
-  console.log(`✅  TruthLayer deployed to: ${contractAddress}`);
+  const networkInfo = await hre.ethers.provider.getNetwork();
+  console.log(
+    `✅  TruthLayer deployed to: ${contractAddress} (network: ${hre.network.name}, chainId: ${networkInfo.chainId})`
+  );
 
   // ── Read the compiled ABI ──
   const artifactPath = path.join(
@@ -38,6 +41,7 @@ async function main() {
     contractAddress,
     abi: artifact.abi,
     network: hre.network.name,
+    chainId: Number(networkInfo.chainId),
     deployedAt: new Date().toISOString(),
   };
 

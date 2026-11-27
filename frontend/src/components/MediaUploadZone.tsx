@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  FileAudio,
   FileImage,
   FileVideo,
   ShieldCheck,
@@ -10,7 +11,7 @@ import {
 import { formatBytes } from "../utils/crypto";
 
 interface MediaUploadZoneProps {
-  mode: "image" | "video";
+  mode: "image" | "video" | "audio";
   disabled?: boolean;
   onVerify: (file: File, previewUrl: string) => void;
 }
@@ -18,6 +19,7 @@ interface MediaUploadZoneProps {
 const CONFIG = {
   image: {
     label: "Image",
+    description: "Runs EXIF inspection, Error Level Analysis (ELA), and multimodal fact-checking.",
     accept: ".jpg,.jpeg,.png,.webp,.bmp,.tiff,.tif,image/*",
     allowedExts: [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"],
     maxMb: 15,
@@ -26,11 +28,21 @@ const CONFIG = {
   },
   video: {
     label: "Video",
+    description: "Samples evenly spaced keyframes via OpenCV and checks deepfake & temporal artifacts.",
     accept: ".mp4,.mov,.avi,.mkv,.webm,.m4v,video/*",
     allowedExts: [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"],
     maxMb: 100,
     Icon: FileVideo,
     hint: "Supports MP4, MOV, AVI, MKV, WebM up to 100 MB",
+  },
+  audio: {
+    label: "Audio",
+    description: "Transcribes speech, fact-checks spoken claims, and checks for AI voice cloning.",
+    accept: ".mp3,.wav,.m4a,audio/*",
+    allowedExts: [".mp3", ".wav", ".m4a"],
+    maxMb: 25,
+    Icon: FileAudio,
+    hint: "Supports MP3, WAV, M4A up to 25 MB",
   },
 };
 
@@ -110,11 +122,7 @@ export function MediaUploadZone({
           <h2 className="text-base font-semibold text-white">
             {cfg.label} Forensic Verification
           </h2>
-          <p className="text-xs text-slate-400">
-            {mode === "image"
-              ? "Runs EXIF inspection, Error Level Analysis (ELA), and noise-residual checks."
-              : "Samples evenly spaced keyframes via OpenCV and checks deepfake & temporal artifacts."}
-          </p>
+          <p className="text-xs text-slate-400">{cfg.description}</p>
         </div>
         {selectedFile && (
           <button
@@ -175,6 +183,14 @@ export function MediaUploadZone({
                 controls
                 className="mx-auto max-h-72 w-full rounded-lg bg-black"
               />
+            )}
+            {mode === "audio" && previewUrl && (
+              <div className="flex flex-col items-center gap-3 py-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10">
+                  <FileAudio className="h-6 w-6 text-cyan-400" />
+                </div>
+                <audio src={previewUrl} controls className="w-full max-w-lg" />
+              </div>
             )}
           </div>
 

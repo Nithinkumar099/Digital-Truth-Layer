@@ -1,10 +1,16 @@
+import { useState } from "react";
 import {
   Activity,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
+  ExternalLink,
   Eye,
   Film,
+  Globe,
   Info,
+  Mic,
   Sparkles,
 } from "lucide-react";
 import type { VerificationResult } from "../types/verification";
@@ -14,6 +20,8 @@ interface ExplainabilityPanelProps {
 }
 
 export function ExplainabilityPanel({ result }: ExplainabilityPanelProps) {
+  const [transcriptExpanded, setTranscriptExpanded] = useState(true);
+
   const frameScores = Array.isArray(result.metadata?.frame_scores)
     ? (result.metadata?.frame_scores as number[])
     : null;
@@ -21,6 +29,10 @@ export function ExplainabilityPanel({ result }: ExplainabilityPanelProps) {
   const exifEntries = result.exif_summary
     ? Object.entries(result.exif_summary).slice(0, 8)
     : [];
+
+  const safeSources = (result.sources ?? []).filter((src) =>
+    /^https?:\/\//i.test(src.url)
+  );
 
   return (
     <div className="cyber-card space-y-5 p-6">
@@ -61,6 +73,69 @@ export function ExplainabilityPanel({ result }: ExplainabilityPanelProps) {
           </li>
         ))}
       </ul>
+
+      {/* Expandable Audio Transcript */}
+      {typeof result.transcript === "string" && result.transcript.length > 0 && (
+        <div className="rounded-xl border border-slate-800/80 bg-slate-950/60">
+          <button
+            type="button"
+            onClick={() => setTranscriptExpanded((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-slate-900/50"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <Mic className="h-4 w-4 text-cyan-400" />
+              Audio Speech Transcript
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+              {transcriptExpanded ? (
+                <>
+                  <span>Collapse</span>
+                  <ChevronUp className="h-4 w-4" />
+                </>
+              ) : (
+                <>
+                  <span>Expand</span>
+                  <ChevronDown className="h-4 w-4" />
+                </>
+              )}
+            </span>
+          </button>
+          {transcriptExpanded && (
+            <div className="border-t border-slate-800/80 px-4 py-3">
+              <p className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-200">
+                {result.transcript}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Grounded Web Sources & References */}
+      {safeSources.length > 0 && (
+        <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Globe className="h-4 w-4 text-emerald-400" />
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Verified Sources &amp; References
+            </h4>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {safeSources.map((source, idx) => (
+              <a
+                key={`${source.url}-${idx}`}
+                href={source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={source.url}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:border-emerald-400/50 hover:bg-emerald-500/20 hover:text-white"
+              >
+                <span className="truncate max-w-[260px]">{source.title || source.url}</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Video per-frame score distribution */}
       {frameScores && frameScores.length > 0 && (

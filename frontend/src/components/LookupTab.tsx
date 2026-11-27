@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   FileSearch,
@@ -21,18 +21,25 @@ import { TrustScoreGauge } from "./TrustScoreGauge";
 
 interface LookupTabProps {
   recentHashes: string[];
+  initialLookupHash?: string | null;
+  lookupNonce?: number;
 }
 
-export function LookupTab({ recentHashes }: LookupTabProps) {
+export function LookupTab({
+  recentHashes,
+  initialLookupHash = null,
+  lookupNonce = 0,
+}: LookupTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoLookedUpKeyRef = useRef<string | null>(null);
 
-  const [hashInput, setHashInput] = useState("");
+  const [hashInput, setHashInput] = useState(initialLookupHash ?? "");
   const [fileName, setFileName] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
 
-  const executeLookup = async (rawHash: string) => {
+  const executeLookup = useCallback(async (rawHash: string) => {
     const trimmed = rawHash.trim();
     if (!isValidSha256Hex(trimmed)) {
       setError(
@@ -60,7 +67,17 @@ export function LookupTab({ recentHashes }: LookupTabProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!initialLookupHash) return;
+    const key = `${initialLookupHash}:${lookupNonce}`;
+    if (autoLookedUpKeyRef.current !== key) {
+      autoLookedUpKeyRef.current = key;
+      setFileName(null);
+      executeLookup(initialLookupHash);
+    }
+  }, [initialLookupHash, lookupNonce, executeLookup]);
 
   const handleFileHash = async (file: File | undefined) => {
     if (!file) return;
@@ -210,6 +227,12 @@ export function LookupTab({ recentHashes }: LookupTabProps) {
               verifiedBy={lookupResult.verified_by}
               contractAddress={lookupResult.contract_address}
               alreadyVerified={true}
+              trustScore={lookupResult.trust_score}
+              verdict={lookupResult.verdict || "Verified"}
+              reasons={[
+                "Verification record retrieved directly from the immutable TruthLayer smart contract.",
+                `Content hash ${lookupResult.content_hash} was anchored on-chain with a trust score of ${lookupResult.trust_score}%.`,
+              ]}
             />
           </div>
         </div>

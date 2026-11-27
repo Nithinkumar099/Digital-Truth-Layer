@@ -34,6 +34,18 @@ class VerificationResult(BaseModel):
     )
 
 
+class AudioVerificationResult(VerificationResult):
+    """Structured JSON output schema for audio & voice-clone verification."""
+
+    transcript: str = Field(
+        ...,
+        description=(
+            "Verbatim transcription of spoken content in the audio, or "
+            "'[No speech detected]' if silent or non-speech."
+        ),
+    )
+
+
 def clamp_score(score: float | int) -> int:
     """Clamp a raw score to the integer range [0, 100]."""
     return max(0, min(100, int(round(score))))

@@ -12,7 +12,8 @@ google-genai>=1.0.0
 # Blockchain
 web3>=7.0.0
 
-# Vision & Media Forensics (ELA, EXIF, OpenCV Keyframe Sampling)
+# Vision & Media Forensics (ELA, EXIF, OpenCV Keyframe Sampling, Perceptual Hashing)
 numpy>=2.1.0
 pillow>=11.0.0
 opencv-python-headless>=4.10.0
+imagehash>=4.3.1

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  Database,
+  FileAudio,
   FileImage,
   FileText,
   FileVideo,
@@ -11,12 +13,14 @@ import { ExplainabilityPanel } from "./components/ExplainabilityPanel";
 import { Header } from "./components/Header";
 import { LookupTab } from "./components/LookupTab";
 import { MediaUploadZone } from "./components/MediaUploadZone";
+import { PublicLedgerTab } from "./components/PublicLedgerTab";
 import { TextVerifyTab } from "./components/TextVerifyTab";
 import { TrustScoreGauge } from "./components/TrustScoreGauge";
 import { VerificationProgress } from "./components/VerificationProgress";
 import {
   ApiError,
   fetchHealth,
+  verifyAudio,
   verifyImage,
   verifyText,
   verifyVideo,
@@ -35,11 +39,28 @@ const TABS: {
   { id: "text", label: "Text Verification", Icon: FileText },
   { id: "image", label: "Image Verification", Icon: FileImage },
   { id: "video", label: "Video Verification", Icon: FileVideo },
+  { id: "audio", label: "Audio Verification", Icon: FileAudio },
   { id: "lookup", label: "On-Chain Lookup", Icon: Search },
+  { id: "ledger", label: "Public Ledger", Icon: Database },
 ];
 
+function getInitialLookupFromUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  const param = new URLSearchParams(window.location.search).get("lookup");
+  return param ? param.trim() : null;
+}
+
 export function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("text");
+  const [lookupTarget, setLookupTarget] = useState<{
+    hash: string | null;
+    nonce: number;
+  }>(() => ({
+    hash: getInitialLookupFromUrl(),
+    nonce: 0,
+  }));
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    getInitialLookupFromUrl() ? "lookup" : "text"
+  );
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
@@ -49,12 +70,15 @@ export function App() {
   const [verifyingType, setVerifyingType] = useState<string>("content");
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [resultsByTab, setResultsByTab] = useState<
-    Partial<Record<"text" | "image" | "video", VerificationResult>>
+    Partial<Record<"text" | "image" | "video" | "audio", VerificationResult>>
   >({});
   const [recentHashes, setRecentHashes] = useState<string[]>([]);
 
   const activeResult =
-    activeTab === "text" || activeTab === "image" || activeTab === "video"
+    activeTab === "text" ||
+    activeTab === "image" ||
+    activeTab === "video" ||
+    activeTab === "audio"
       ? resultsByTab[activeTab] ?? null
       : null;
 
@@ -79,7 +103,7 @@ export function App() {
   }, [refreshHealth]);
 
   const recordResult = (
-    tab: "text" | "image" | "video",
+    tab: "text" | "image" | "video" | "audio",
     res: VerificationResult,
     previewFile?: File
   ) => {
@@ -113,7 +137,7 @@ export function App() {
   }, [resultsByTab]);
 
   const handleRunVerification = async (
-    tab: "text" | "image" | "video",
+    tab: "text" | "image" | "video" | "audio",
     action: () => Promise<VerificationResult>,
     previewFile?: File
   ) => {
@@ -150,6 +174,12 @@ export function App() {
     setVerifyError(null);
   };
 
+  const handleInspectHash = (contentHash: string) => {
+    setLookupTarget((prev) => ({ hash: contentHash, nonce: prev.nonce + 1 }));
+    setVerifyError(null);
+    setActiveTab("lookup");
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header
@@ -184,7 +214,7 @@ export function App() {
         {/* Tab Navigation */}
         <nav
           aria-label="Verification workspace tabs"
-          className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800/80 bg-slate-900/70 p-1.5 backdrop-blur-xl sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800/80 bg-slate-900/70 p-1.5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-6"
         >
           {TABS.map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
@@ -234,15 +264,39 @@ export function App() {
           />
         )}
 
-        {activeTab === "lookup" && <LookupTab recentHashes={recentHashes} />}
+        {activeTab === "audio" && (
+          <MediaUploadZone
+            mode="audio"
+            disabled={verifying}
+            onVerify={(file) =>
+              handleRunVerification("audio", () => verifyAudio(file))
+            }
+          />
+        )}
+
+        {activeTab === "lookup" && (
+          <LookupTab
+            recentHashes={recentHashes}
+            initialLookupHash={lookupTarget.hash}
+            lookupNonce={lookupTarget.nonce}
+          />
+        )}
+
+        {activeTab === "ledger" && (
+          <PublicLedgerTab
+            health={health}
+            healthError={healthError}
+            onInspectHash={handleInspectHash}
+          />
+        )}
 
         {/* Loading Progress (shown on verification tabs) */}
-        {activeTab !== "lookup" && verifying && (
+        {activeTab !== "lookup" && activeTab !== "ledger" && verifying && (
           <VerificationProgress contentType={verifyingType} />
         )}
 
         {/* Error Banner */}
-        {activeTab !== "lookup" && verifyError && (
+        {activeTab !== "lookup" && activeTab !== "ledger" && verifyError && (
           <div className="cyber-card flex items-start gap-3 border-rose-500/40 bg-rose-950/30 p-5 text-sm text-rose-200">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
             <div>
@@ -255,7 +309,7 @@ export function App() {
         )}
 
         {/* Results Dashboard */}
-        {activeTab !== "lookup" && !verifying && activeResult && (
+        {activeTab !== "lookup" && activeTab !== "ledger" && !verifying && activeResult && (
           <section className="space-y-6">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               <div className="lg:col-span-4">
@@ -273,6 +327,12 @@ export function App() {
                   verifiedBy={activeResult.verified_by}
                   contractAddress={activeResult.contract_address}
                   alreadyVerified={activeResult.already_verified}
+                  similarMatch={activeResult.similar_match}
+                  matchedHash={activeResult.matched_hash}
+                  hammingDistance={activeResult.hamming_distance}
+                  trustScore={activeResult.trust_score}
+                  verdict={activeResult.verdict}
+                  reasons={activeResult.reasons}
                 />
               </div>
             </div>

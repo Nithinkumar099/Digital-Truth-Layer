@@ -2,6 +2,7 @@ import { ethers } from "ethers";
 import contractConfig from "../contract_config.json";
 import type {
   HealthResponse,
+  HistoryResponse,
   LookupResult,
   VerificationResult,
 } from "../types/verification";
@@ -90,12 +91,27 @@ export async function verifyVideo(file: File): Promise<VerificationResult> {
   return parseResponse<VerificationResult>(res);
 }
 
+export async function verifyAudio(file: File): Promise<VerificationResult> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await safeFetch(`${API_BASE_URL}/api/verify/audio`, {
+    method: "POST",
+    body: formData,
+  });
+  return parseResponse<VerificationResult>(res);
+}
+
 export async function lookupByHash(contentHash: string): Promise<LookupResult> {
   const normalized = normalizeHexHash(contentHash);
   const res = await safeFetch(
     `${API_BASE_URL}/api/lookup/${encodeURIComponent(normalized)}`
   );
   return parseResponse<LookupResult>(res);
+}
+
+export async function fetchHistory(limit = 200): Promise<HistoryResponse> {
+  const res = await safeFetch(`${API_BASE_URL}/api/history?limit=${limit}`);
+  return parseResponse<HistoryResponse>(res);
 }
 
 /**

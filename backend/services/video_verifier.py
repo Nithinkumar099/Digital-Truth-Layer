@@ -10,9 +10,11 @@ from typing import Any
 import cv2
 import numpy as np
 from google.genai import types
+from PIL import Image
 
 from services.gemini_client import run_structured_verification
 from services.image_verifier import analyze_frame_forensics
+from services.perceptual_index import compute_phash
 from services.scoring import (
     clamp_score,
     combine_ai_and_forensic_scores,
@@ -151,8 +153,10 @@ def _compute_temporal_delta(
     return 0, None
 
 
-def verify_video(video_bytes: bytes, filename: str | None = None) -> dict[str, Any]:
-    """Extract 6-8 keyframes via OpenCV and run multimodal Gemini + temporal deepfake checks."""
+def extract_keyframes_and_metadata(
+    video_bytes: bytes, filename: str | None = None
+) -> tuple[list[np.ndarray], dict[str, Any]]:
+    """Extract up to TARGET_KEYFRAMES evenly spaced frames (<= 720px wide) and metadata."""
     suffix = Path(filename or "upload.mp4").suffix or ".mp4"
     tmp_path: str | None = None
 
@@ -204,6 +208,51 @@ def verify_video(video_bytes: bytes, filename: str | None = None) -> dict[str, A
     if not frames_rgb:
         raise ValueError("No readable video frames could be extracted from the uploaded file.")
 
+    meta = {
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "total_frames": total_frames,
+    }
+    return frames_rgb, meta
+
+
+def compute_video_phash(
+    video_bytes: bytes | None = None,
+    filename: str | None = None,
+    *,
+    frames_rgb: list[np.ndarray] | None = None,
+) -> str:
+    """Compute perceptual hash (pHash) from the middle keyframe of a video."""
+    if frames_rgb is None:
+        if video_bytes is None:
+            raise ValueError("Either video_bytes or frames_rgb must be provided.")
+        frames_rgb, _ = extract_keyframes_and_metadata(video_bytes, filename)
+    mid_frame = frames_rgb[len(frames_rgb) // 2]
+    return compute_phash(Image.fromarray(mid_frame, mode="RGB"))
+
+
+def verify_video(
+    video_bytes: bytes,
+    filename: str | None = None,
+    *,
+    precomputed_frames: list[np.ndarray] | None = None,
+    precomputed_meta: dict[str, Any] | None = None,
+    phash: str | None = None,
+) -> dict[str, Any]:
+    """Extract 6-8 keyframes via OpenCV and run multimodal Gemini + temporal deepfake checks."""
+    if precomputed_frames is not None and precomputed_meta is not None:
+        frames_rgb = precomputed_frames
+        meta = precomputed_meta
+    else:
+        frames_rgb, meta = extract_keyframes_and_metadata(video_bytes, filename)
+
+    width = int(meta["width"])
+    height = int(meta["height"])
+    fps = float(meta["fps"])
+    total_frames = int(meta["total_frames"])
+    computed_phash = phash or compute_video_phash(frames_rgb=frames_rgb)
+
     # 1. Local OpenCV per-frame + temporal metrics
     frame_results = [_score_single_frame_forensics(frame) for frame in frames_rgb]
     avg_frame_score = sum(r["score"] for r in frame_results) / len(frame_results)
@@ -219,7 +268,7 @@ def verify_video(video_bytes: bytes, filename: str | None = None) -> dict[str, A
         + ". Check for deepfake/AI generation artifacts across frames AND fact-check any visible "
         "news tickers, captions, or on-screen claims."
     )
-    gemini_result, model_name = run_structured_verification(
+    gemini_result, model_name, sources = run_structured_verification(
         [header_prompt, *frame_parts],
         prompt_context=_VIDEO_VERIFIER_PROMPT,
         use_google_search=True,
@@ -244,6 +293,7 @@ def verify_video(video_bytes: bytes, filename: str | None = None) -> dict[str, A
         "trust_score": final_score,
         "verdict": final_verdict,
         "reasons": reasons[:5],
+        "sources": sources,
         "frames_analyzed": len(frames_rgb),
         "video_metadata": {
             "resolution": f"{width}x{height}",
@@ -252,6 +302,8 @@ def verify_video(video_bytes: bytes, filename: str | None = None) -> dict[str, A
             "ai_score": gemini_result.trust_score,
             "forensic_score": forensic_score,
             "model": model_name,
+            "phash": computed_phash,
         },
         "frame_scores": [r["score"] for r in frame_results],
+        "phash": computed_phash,
     }

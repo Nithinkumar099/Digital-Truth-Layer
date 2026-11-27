@@ -12,6 +12,7 @@ from google.genai import types
 from PIL import ExifTags, Image, UnidentifiedImageError
 
 from services.gemini_client import run_structured_verification
+from services.perceptual_index import compute_phash
 from services.scoring import (
     clamp_score,
     combine_ai_and_forensic_scores,
@@ -228,7 +229,26 @@ def _prepare_gemini_image_part(pil_img: Image.Image, image_bytes: bytes, orig_fo
     return types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
 
 
-def verify_image(image_bytes: bytes, filename: str | None = None) -> dict[str, Any]:
+def compute_image_phash(image_bytes: bytes) -> str:
+    """Decode image bytes and compute its perceptual hash (pHash)."""
+    try:
+        pil_img = Image.open(BytesIO(image_bytes))
+        pil_img.load()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise ValueError(f"Unsupported or corrupted image file: {exc}") from exc
+
+    width, height = pil_img.size
+    if width < 16 or height < 16:
+        raise ValueError("Image dimensions are too small for forensic analysis (minimum 16x16).")
+    return compute_phash(pil_img)
+
+
+def verify_image(
+    image_bytes: bytes,
+    filename: str | None = None,
+    *,
+    phash: str | None = None,
+) -> dict[str, Any]:
     """Run EXIF + ELA forensics and Gemini multimodal OCR/visual fact-checking."""
     try:
         pil_img = Image.open(BytesIO(image_bytes))
@@ -240,6 +260,8 @@ def verify_image(image_bytes: bytes, filename: str | None = None) -> dict[str, A
     width, height = pil_img.size
     if width < 16 or height < 16:
         raise ValueError("Image dimensions are too small for forensic analysis (minimum 16x16).")
+
+    computed_phash = phash or compute_phash(pil_img)
 
     # 1. Local EXIF & ELA technical forensics (kept for heatmap & tampering checks)
     forensic_score = 75
@@ -291,7 +313,7 @@ def verify_image(image_bytes: bytes, filename: str | None = None) -> dict[str, A
         f"format={orig_format}, dimensions={width}x{height}, "
         f"ELA_splice_ratio={splice_ratio:.2f}, Software={exif_summary.get('Software', 'None')}."
     )
-    gemini_result, model_name = run_structured_verification(
+    gemini_result, model_name, sources = run_structured_verification(
         [
             "Perform a strict forensic visual inspection AND read/fact-check all text visible inside this image.\n"
             + metadata_note,
@@ -314,6 +336,7 @@ def verify_image(image_bytes: bytes, filename: str | None = None) -> dict[str, A
         "trust_score": final_score,
         "verdict": final_verdict,
         "reasons": combined_reasons[:5],
+        "sources": sources,
         "ela_image": ela_data_uri,
         "exif_summary": {
             "format": orig_format,
@@ -328,5 +351,7 @@ def verify_image(image_bytes: bytes, filename: str | None = None) -> dict[str, A
             "ai_score": gemini_result.trust_score,
             "forensic_score": forensic_score,
             "model": model_name,
+            "phash": computed_phash,
         },
+        "phash": computed_phash,
     }

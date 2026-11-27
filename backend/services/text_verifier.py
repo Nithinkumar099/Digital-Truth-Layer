@@ -34,7 +34,7 @@ def verify_text(text: str) -> dict[str, Any]:
         f"\"\"\"\n{cleaned}\n\"\"\""
     )
 
-    result, model_name = run_structured_verification(
+    result, model_name, sources = run_structured_verification(
         prompt,
         prompt_context=_TEXT_VERIFIER_PROMPT,
         use_google_search=True,
@@ -44,6 +44,7 @@ def verify_text(text: str) -> dict[str, Any]:
         "trust_score": result.trust_score,
         "verdict": result.verdict,
         "reasons": result.reasons,
+        "sources": sources,
         "word_count": len(words),
         "sentence_count": max(1, len(sentences)),
         "model": model_name,
