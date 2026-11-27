@@ -1,0 +1,18 @@
+# FastAPI & Server
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+python-dotenv>=1.0.1
+pydantic>=2.9.0
+httpx>=0.27.0
+
+# AI Verification (Google GenAI SDK)
+google-genai>=1.0.0
+
+# Blockchain
+web3>=7.0.0
+
+# Vision & Media Forensics (ELA, EXIF, OpenCV Keyframe Sampling)
+numpy>=2.1.0
+pillow>=11.0.0
+opencv-python-headless>=4.10.0

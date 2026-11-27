@@ -1,0 +1,23 @@
+# Secrets & Environment
+.env
+**/.env
+!.env.example
+!**/.env.example
+
+# Python
+venv/
+**/venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Node / Frontend / Hardhat
+node_modules/
+**/node_modules/
+frontend/dist/
+blockchain/cache/
+blockchain/artifacts/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
